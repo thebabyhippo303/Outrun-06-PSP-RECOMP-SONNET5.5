@@ -773,6 +773,9 @@ static void ge_scan_list(HostMachine* m, uint32_t start, uint32_t stall) {
           const uint8_t* px = nge_peek_cb(m, tbp, (uint32_t)tw * th * 4);
           if (!dup && px) { seen[ns++] = tbp; char path[512]; snprintf(path, sizeof path, "%s/tex_%03d_%08x_%dx%d.png", dd, ns, tbp, tw, th); ge_save_png(path, px, tw, th); } } }
       if (getenv("OUTRUN_GE_SCAN2") && (reg[0x9d] & 0xffff) == 0x200) machine_log(m, "[gescan2] field=%llu prim=%06x tme=%x tpsm=%x tsize0=%06x tbp0=%06x tbw0=%06x clutmode=%06x vtype=%06x fbp=%06x fbw=%06x zbp=%06x blend=%x alphatest=%x scissor=%06x/%06x region=%06x/%06x tfunc=%06x\n", (unsigned long long)m->fields, a, reg[0x1e]&1, reg[0xc3]&0xf, reg[0xb8], reg[0xa0], reg[0xa8], reg[0xc5], reg[0x12], reg[0x9c], reg[0x9d], reg[0x9e], reg[0x21]&1, reg[0x22]&1, reg[0xd4], reg[0xd5], reg[0x15], reg[0x16], reg[0xc9]);
+      if (getenv("OUTRUN_SCAN_MAINREGS") && (reg[0x9d] & 0xffff) == 0x200) { static int mc; if (mc++ < 8) {
+        char b[4096]; int o = 0; for (int r = 0; r < 256; r++) if (reg[r] && o < 4000) o += snprintf(b + o, sizeof b - o, "%02x=%06x ", r, reg[r] & 0xffffff);
+        machine_log(m, "[scanmain] prim=%06x %s\n", a, b); } }
       if (getenv("OUTRUN_SCAN_REGS") && n <= 3) {
         char b[4096]; int o = 0; for (int r = 0; r < 256; r++) if (reg[r] && o < 4000) o += snprintf(b + o, sizeof b - o, "%02x=%06x ", r, reg[r] & 0xffffff);
         machine_log(m, "[scanr] prim=%06x %s\n", a, b);
