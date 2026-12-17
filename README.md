@@ -1,5 +1,7 @@
 # OutRun 2006: Coast 2 Coast · PSP to Linux
 
+> Sonnet 5.5 handed nimbus tools, its textbook, our UNI repo, and then tasked to make a recomp. Pre-release. GPL v3 for our contributions, feel free to use what you wish but official tooling will be in their own repos. This is largely Sonnet's interpretation when handed a few of our references.
+
 A native Linux x86-64 test port of the US **ULUS-10064** release. The [Nimbus Lifter](https://github.com/thebabyhippo303/Nimbus-Lifter) translates your executable to C. This host links the resulting object with [hashi-lib](https://github.com/thebabyhippo303/hashi-lib) and [Eye of Providence](https://github.com/thebabyhippo303/eye-of-providence) (astra-6.3 plus one texture fix). You supply your own disc. No game assets or translated game code are distributed here. Single player only.
 
 **Verified so far** — boot through the SEGA, DemonWare and Namco-style logo screens with correct pictures, the H.264 / ATRAC3plus intro movie player, the title screen (PRESS START), memory-stick and savedata checks, and saves created on an empty memory stick. Everything else is unverified: menus beyond the save prompt, races, sound output quality, picture quality of the movies and any speaker output. Multiplayer and ad hoc play are not implemented. Some imported services remain partial.
