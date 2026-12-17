@@ -1,0 +1,14 @@
+--- a/tools/nimbus-lifter-psp/image.py	2026-12-17 00:53:41.000000000 -0600
++++ b/tools/nimbus-lifter-psp/image.py	2026-12-17 07:41:21.404067436 -0600
+@@ -114,8 +114,9 @@
+     for s in e.sections:
+         if s.type == 1 and s.size and s.flags & SHF_EXECINSTR:
+             lo, hi = s.addr, s.addr + s.size
+-            if img.stub_range and ((lo <= img.stub_range[0] and img.stub_range[1] <= hi) or
+-                                   (img.stub_range[0] <= lo and hi <= img.stub_range[1])):
++            if img.stub_range and (s.name or "").startswith(".sceStub") and (
++                    (lo <= img.stub_range[0] and img.stub_range[1] <= hi) or
++                    (img.stub_range[0] <= lo and hi <= img.stub_range[1])):
+                 continue                          # .sceStub.text (one section, or one per library as in ULUS10234): HLE, not lifted
+             img.code.append((lo, hi))
+         elif s.type == 1 and s.size and s.flags & 2:  # SHF_ALLOC data/rodata

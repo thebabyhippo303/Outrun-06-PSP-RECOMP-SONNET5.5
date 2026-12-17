@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "target": "psp",
+  "id": "ULUS10064",
+  "options": {
+    "reg_cache": true,
+    "vfpu_inline": true,
+    "seeds": ["seeds.tsv"]
+  }
+}
