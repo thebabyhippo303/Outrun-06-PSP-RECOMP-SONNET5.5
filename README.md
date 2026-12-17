@@ -2,9 +2,25 @@
 
 > Sonnet 5.5 handed nimbus tools, its textbook, our UNI repo, and then tasked to make a recomp. Pre-release. GPL v3 for our contributions, feel free to use what you wish but official tooling will be in their own repos. This is largely Sonnet's interpretation when handed a few of our references.
 
-A native Linux x86-64 test port of the US **ULUS-10064** release. The [Nimbus Lifter](https://github.com/thebabyhippo303/Nimbus-Lifter) translates your executable to C. This host links the resulting object with [hashi-lib](https://github.com/thebabyhippo303/hashi-lib) and [Eye of Providence](https://github.com/thebabyhippo303/eye-of-providence) (astra-6.3 plus one texture fix). You supply your own disc. No game assets or translated game code are distributed here. Single player only.
+A native Linux x86-64 test port of the US **ULUS-10064** release. The [Nimbus Lifter](https://github.com/thebabyhippo303/Nimbus-Lifter) translates your executable to C. This host links the resulting object with [hashi-lib](https://github.com/thebabyhippo303/hashi-lib) and [Eye of Providence](https://github.com/thebabyhippo303/eye-of-providence) (astra-6.3 plus one texture fix). You supply your own disc. The repository includes no disc image, extracted game files or translated game code. Single player only.
 
-**Verified so far** — boot through the SEGA, DemonWare and Namco-style logo screens with correct pictures, the H.264 / ATRAC3plus intro movie player, the title screen (PRESS START), memory-stick and savedata checks, and saves created on an empty memory stick. Everything else is unverified: menus beyond the save prompt, races, sound output quality, picture quality of the movies and any speaker output. Multiplayer and ad hoc play are not implemented. Some imported services remain partial.
+[Build and play](#build-and-play) · [Launcher](#launcher) · [Controls](#controls) · [Boot smoke test](#boot-smoke-test)
+
+## Just Drive gameplay
+
+<p align="center">
+  <a href="docs/screenshots/countdown.png"><img src="docs/screenshots/countdown.png" width="49%" alt="The convertible pulls up to the grid during the Just Drive countdown"></a>
+  <a href="docs/screenshots/start-line.png"><img src="docs/screenshots/start-line.png" width="49%" alt="The green Ferrari leaves the start line as the Go signal appears"></a>
+  <br>
+  <a href="docs/screenshots/waterfront.png"><img src="docs/screenshots/waterfront.png" width="49%" alt="The car reaches 171 km/h on the first waterfront bend"></a>
+  <a href="docs/screenshots/slipstream.png"><img src="docs/screenshots/slipstream.png" width="49%" alt="Slipstream appears as the Ferrari closes in on traffic in Stage 1"></a>
+</p>
+
+These Stage 1 screenshots came directly from the Linux port at **2× resolution (960 × 544)**. The sky renders black and some highlights appear washed out in this build. Select a screenshot to open it at full size.
+
+For this run we chose **Continue without saving**, created a license with the default name, selected **Done**, then chose **Just Drive**. Hold **Cross** (`Z` or `Space`) to accelerate.
+
+**Verified so far** — boot through the SEGA, DemonWare and Namco-style logo screens with correct pictures, the H.264 / ATRAC3plus intro movie player, the title screen (PRESS START), memory-stick and savedata checks, and saves created on an empty memory stick. The no-save route reached Stage 1 and the passing challenge. A full race, save reloads, movie picture quality and speaker output remain unverified. Multiplayer and ad hoc play are not implemented. Some imported services remain partial.
 
 ## Build and play
 
@@ -15,6 +31,10 @@ git clone https://github.com/thebabyhippo303/Outrun-06-PSP-RECOMP-SONNET5.5.git
 cd Outrun-06-PSP-RECOMP-SONNET5.5
 scripts/launcher.sh "/path/to/OutRun 2006_ Coast 2 Coast.zip"
 ```
+
+### Launcher
+
+![The OutRun 2006 GTK launcher with the disc verified, 2× resolution selected and Play enabled](docs/screenshots/launcher.png)
 
 Choose your disc with **Browse**, click **Build** once, then **Play**. The cover is read directly from the local disc. You can adjust sound, window, fullscreen, internal resolution and HUD before launching. Your selections persist under `work/`. **Controls** shows the keyboard layout.
 
