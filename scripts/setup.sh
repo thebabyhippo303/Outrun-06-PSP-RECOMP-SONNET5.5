@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Fetch and build the external tooling this port links against. Nothing game-derived is stored here.
-# Use PPSSPP only for local executable preparation.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TOOLS="${TOOLS_DIR:-$ROOT/tools}"
@@ -8,7 +7,7 @@ JOBS="${JOBS:-$(nproc)}"
 mkdir -p "$TOOLS"
 
 need() { command -v "$1" >/dev/null 2>&1 || { echo "missing required command: $1" >&2; exit 1; }; }
-for c in git cmake make curl 7z python3 sha256sum; do need "$c"; done
+for c in git cmake make curl 7z python3 sha256sum patch; do need "$c"; done
 if ! command -v clang-20 >/dev/null 2>&1 && ! command -v clang >/dev/null 2>&1; then
   echo "missing clang (clang-20 recommended)" >&2; exit 1
 fi
@@ -24,28 +23,6 @@ if [ ! -f "$HASHI/build/components/psp-io/libhashi_psp_io.a" ] || [ ! -f "$HASHI
   echo "== building hashi-lib"
   cmake -S "$HASHI" -B "$HASHI/build" -DHASHI_BUILD_TESTS=OFF -DCMAKE_BUILD_TYPE=Release >/dev/null
   cmake --build "$HASHI/build" -j"$JOBS" >/dev/null
-fi
-
-# Standalone PPSSPP is only used to prepare a local executable. A user can
-# supply an existing ELF instead. The AppImage is verified before extraction.
-WORK="${WORK:-$ROOT/work}"
-if [ -z "${OUTRUN_ELF:-}" ] && { [ ! -s "$WORK/ULUS10064.elf" ] || [ "${1:-}" = --force ]; }; then
-  for c in xvfb-run xauth timeout; do need "$c"; done
-  if [ -z "${PPSSPP:-}" ]; then
-    PPSSPP="$TOOLS/ppsspp/squashfs-root/AppRun"
-    if [ ! -x "$PPSSPP" ]; then
-      mkdir -p "$TOOLS/ppsspp"
-      (
-        cd "$TOOLS/ppsspp"
-        curl -fL --retry 2 -o PPSSPP.AppImage https://github.com/hrydgard/ppsspp/releases/download/v2.0.1/PPSSPP-v2.0.1-anylinux-x86_64.AppImage
-        printf '%s  %s\n' 410bb04b598ff084a469d9cd77885c1c03f190510e9b6875e6a4d9fecc534a78 PPSSPP.AppImage | sha256sum -c
-        chmod +x PPSSPP.AppImage
-        ./PPSSPP.AppImage --appimage-extract > /dev/null
-      )
-    fi
-  fi
-  test -x "$PPSSPP"
-  realpath "$PPSSPP" > "$TOOLS/ppsspp.path"
 fi
 
 # 2. Nimbus Lifter Kit 07 (official tooling, not bundled) - point NIMBUS_LIFTER at your kit checkout
@@ -66,11 +43,19 @@ fi
 realpath "$LIFTER" > "$TOOLS/lifter.path"
 echo "== lifter: $LIFTER"
 
-# 3. Use the tagged PSP renderer unless the caller supplied a build.
-EOP="${EOP_DIR:-$TOOLS/eye-of-providence}"
+# 3. Use the tagged PSP renderer (astra-6.3 plus this port's DXT fix) unless the caller supplied a build.
+EOP="${EOP_DIR:-}"
+if [ -z "$EOP" ]; then
+  EOP="$(cat "$TOOLS/eop.path" 2>/dev/null || true)"
+  [ -n "$EOP" ] && [ -d "$EOP" ] || EOP="$TOOLS/eye-of-providence"
+fi
 if [ ! -d "$EOP" ]; then EOP_DIR="$EOP" "$ROOT/scripts/build_eop.sh"; fi
 if [ -f "$EOP/include/providence/eop.h" ] && [ -f "$EOP/runtime/nimbus-psp-hle/src/ge/ge_decoder.c" ]; then
   echo "== eye of providence: $EOP (public repo checkout)"
+  # The renderer library links tex_decode.c, so the port's DXT fix must be in the checkout.
+  if ! cmp -s "$ROOT/host/eop/tex_decode.c" "$EOP/runtime/nimbus-psp-hle/src/ge/tex_decode.c"; then
+    EOP_DIR="$EOP" "$ROOT/scripts/build_eop.sh"
+  fi
   if [ ! -f "$EOP/build/renderer/base/native/sagas/libsagas_live_graphics.so" ] && [ ! -f "$EOP/install/lib/libsagas_live_graphics.so" ]; then
     EOP_DIR="$EOP" "$ROOT/scripts/build_eop.sh"
   fi

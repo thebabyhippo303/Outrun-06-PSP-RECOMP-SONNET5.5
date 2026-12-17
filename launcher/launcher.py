@@ -21,14 +21,12 @@ SETTINGS = WORK / "launcher-settings.json"
 SAVE = WORK / "memstick/memstick/SAVEDATA"
 sys.path.insert(0, str(ROOT / "scripts"))
 from check_disc import check, check_elf, prepare, ERRORS
-sys.path.insert(0, str(ROOT / "tools"))
-from routes import LESSONS, SWITCH, until
 
 SCALES = (1, 2, 3, 4, 6, 8)
 WINDOWS = ("480x272", "960x544", "1280x720", "1440x816", "1920x1080", "2560x1440")
-DEFAULTS = {"iso": "", "scale": 1, "window": WINDOWS[1], "nickname": "Nimbus",
+DEFAULTS = {"iso": "", "scale": 1, "window": WINDOWS[1],
             "fullscreen": False, "hud": True, "sound": True, "gamepad": True, "volume": 100, "pause": True}
-REPO = "https://github.com/thebabyhippo303/HXH-WONDR-ADV-PSP-RECOMP-ASTRA-6.3"
+REPO = "https://github.com/thebabyhippo303/Outrun-06-PSP-RECOMP-SONNET5.5"
 
 CSS = b"""
 * { font-family: "Lato", "Noto Sans", sans-serif; font-size: 15px; color: #f5faf3; }
@@ -143,7 +141,7 @@ def short(widget, limit):
 
 class Launcher(Gtk.Window):
     def __init__(self, initial):
-        super().__init__(title="Wonder Adventure  ·  Nimbus")
+        super().__init__(title="OutRun 2006: Coast 2 Coast  ·  Nimbus")
         self.settings = load_settings()
         self.job = None
         self.disc = None
@@ -170,15 +168,13 @@ class Launcher(Gtk.Window):
         self.art = add(left, style(Gtk.Image(), "cover"))
         self.art.set_size_request(480, 272)
         self.art.set_from_icon_name("media-optical", Gtk.IconSize.DIALOG)
-        add(left, label("Hunter × Hunter", "title"))
+        add(left, label("OutRun 2006", "title"))
         row = add(left, box(8))
-        add(row, label("Wonder Adventure", "subtitle"), True)
-        add(row, label("ULUS-10064   /   JP", "badge"))
+        add(row, label("Coast 2 Coast", "subtitle"), True)
+        add(row, label("ULUS-10064   /   US", "badge"))
         self.status = add(left, short(label("Choose your disc", "dim"), 48))
         actions = add(left, box(10))
         self.play = add(actions, button("▶   Play", self.on_play, "play"), True)
-        self.practice = add(actions, button("Practice…", self.on_practice))
-        self.practice.set_tooltip_text("Practice a Chapter 1 lesson with a separate save")
         self.play.set_can_default(True)
         self.play.grab_default()
 
@@ -202,17 +198,8 @@ class Launcher(Gtk.Window):
         add(header, label("GAME DISC", "kicker"), True)
         self.choose = add(header, button("Browse…", self.choose_disc))
         self.build = add(header, button("Build", self.on_build))
-        self.filename = add(p, short(label("Choose an ISO or ZIP", "mono"), 39))
+        self.filename = add(p, short(label("Choose an ISO, ZIP or 7z", "mono"), 39))
         add(p, Gtk.Separator())
-        name_row = add(p, box(12))
-        add(name_row, label("Nickname"), True)
-        self.nick = add(name_row, Gtk.Entry())
-        self.nick.set_width_chars(13)
-        self.nick.set_max_length(8)
-        self.nick.set_text(self.settings["nickname"])
-        self.nick.set_tooltip_text("Used when the game asks for a name. Up to eight UTF-16 units.")
-        self.nick.connect("changed", self.on_name)
-        self.nick.set_activates_default(True)
         summary = add(p, box(8))
         add(summary, label("Internal resolution"), True)
         self.pixels = add(summary, label("", "mono"))
@@ -269,11 +256,6 @@ class Launcher(Gtk.Window):
         self.update_scale_buttons()
         save_settings(self.settings)
 
-    def on_name(self, entry):
-        self.settings["nickname"] = entry.get_text()
-        self.refresh()
-        save_settings(self.settings)
-
     def on_window_changed(self, combo):
         if combo.get_active_id():
             self.settings["window"] = combo.get_active_id()
@@ -328,12 +310,12 @@ class Launcher(Gtk.Window):
             self.error("Could not open saves", e)
 
     def choose_disc(self, *_):
-        dlg = Gtk.FileChooserDialog(title="Choose Wonder Adventure", transient_for=self,
+        dlg = Gtk.FileChooserDialog(title="Choose OutRun 2006: Coast 2 Coast", transient_for=self,
                                     action=Gtk.FileChooserAction.OPEN)
         dlg.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Open", Gtk.ResponseType.ACCEPT)
         formats = Gtk.FileFilter()
-        formats.set_name("PSP disc images and ZIP archives")
-        for pat in ("*.[iI][sS][oO]", "*.[zZ][iI][pP]"):
+        formats.set_name("PSP disc images, ZIP and 7z archives")
+        for pat in ("*.[iI][sS][oO]", "*.[zZ][iI][pP]", "*.7[zZ]"):
             formats.add_pattern(pat)
         dlg.add_filter(formats)
         if self.disc:
@@ -344,7 +326,7 @@ class Launcher(Gtk.Window):
             self.load_disc(Path(selected))
 
     def load_disc(self, path):
-        self.job = "Checking disc…" if path.suffix.lower() != ".zip" else "Importing disc…"
+        self.job = "Checking disc…" if path.suffix.lower() not in (".zip", ".7z") else "Importing disc…"
         self.refresh()
 
         def worker():
@@ -385,25 +367,20 @@ class Launcher(Gtk.Window):
             check_elf(WORK / "ULUS10064.elf")
         except ERRORS:
             ready = False
-        name = self.settings["nickname"]
-        valid = name.strip() and len(name.encode("utf-16le")) <= 16
         state = self.job
         if not state:
             if not self.disc:
-                state = "Choose your ISO or ZIP to get started."
+                state = "Choose your ISO, ZIP or 7z to get started."
             elif not ready:
                 state = "Disc verified. Build the core to play."
-            elif not valid:
-                state = "Enter a nickname of 1–8 UTF-16 units."
             else:
                 state = "●   Ready to play"
-        enabled = bool(self.disc and ready and valid and not self.job)
+        enabled = bool(self.disc and ready and not self.job)
         self.status.set_text(state)
         self.status.get_style_context().remove_class("ok")
         if enabled:
             style(self.status, "ok")
         self.play.set_sensitive(enabled)
-        self.practice.set_sensitive(enabled)
         self.choose.set_sensitive(not self.job)
         self.build.set_sensitive(bool(self.disc and not self.job))
         self.build.set_label("Rebuild" if ready else "Build")
@@ -415,7 +392,7 @@ class Launcher(Gtk.Window):
             return
         self.job = "Building the native core…"
         self.refresh()
-        dlg = Gtk.Dialog(title="Build Wonder Adventure", transient_for=self, modal=True)
+        dlg = Gtk.Dialog(title="Build OutRun 2006: Coast 2 Coast", transient_for=self, modal=True)
         dlg.set_default_size(760, 460)
         child = dlg.get_content_area()
         child.set_border_width(12)
@@ -457,33 +434,7 @@ class Launcher(Gtk.Window):
             GLib.idle_add(done, rc)
         threading.Thread(target=worker, daemon=True).start()
 
-    def on_practice(self, *_):
-        dlg = Gtk.Dialog(title="Chapter 1 practice", transient_for=self, modal=True)
-        dlg.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Start practice", Gtk.ResponseType.OK)
-        area = dlg.get_content_area()
-        area.set_border_width(20)
-        area.set_spacing(15)
-        add(area, label("Choose a lesson", "title"))
-        combo = add(area, Gtk.ComboBoxText())
-        for name, _, _ in LESSONS:
-            combo.append_text(name)
-        hint = add(area, label("", "ok"))
-        hint.set_line_wrap(True)
-        hint.set_max_width_chars(46)
-        combo.connect("changed", lambda c: hint.set_text(LESSONS[c.get_active()][2]))
-        combo.set_active(0)
-        add(area, Gtk.Separator())
-        add(area, label("The game will replay the opening at high speed.\n"
-                        "Take control when YOUR TURN appears.\n"
-                        "Each practice run uses its own save in work/practice.", "dim"))
-        dlg.show_all()
-        accepted = dlg.run() == Gtk.ResponseType.OK
-        index = combo.get_active()
-        dlg.destroy()
-        if accepted:
-            self.on_play(lesson=LESSONS[index])
-
-    def on_play(self, *_args, lesson=None):
+    def on_play(self, *_args):
         if self.job or not self.disc or not self.play.get_sensitive():
             return
         s = self.settings
@@ -491,20 +442,7 @@ class Launcher(Gtk.Window):
             s[key] = toggle.get_active()
         save_settings(s)
         args = [ROOT / "scripts/run.sh", self.disc, "--scale", str(s["scale"]),
-                "--window", s["window"], "--nickname", s["nickname"], "--volume", str(s["volume"])]
-        if lesson:
-            _, field, _ = lesson
-            parent = WORK / "practice"
-            try:
-                parent.mkdir(exist_ok=True)
-                folder = Path(tempfile.mkdtemp(dir=parent, prefix="session-"))
-            except OSError as e:
-                self.error("Could not create an isolated practice save", e)
-                return
-            args[args.index("--scale")+1] = "1"
-            args.extend(["--memstick", folder, "--log", folder / "run.log",
-                         "--route", until(SWITCH, field), "--fast-until", str(field),
-                         "--scale-at", f"{field-30}:{s['scale']}"])
+                "--window", s["window"], "--volume", str(s["volume"])]
         if s["fullscreen"]:
             args.append("--fullscreen")
         if not s["hud"]:
@@ -521,7 +459,7 @@ class Launcher(Gtk.Window):
         except OSError as e:
             self.error("Could not launch the game", e)
             return
-        self.job = f"Practicing {lesson[0]}" if lesson else "Game running"
+        self.job = "Game running"
         self.refresh()
         self.iconify()
         GLib.timeout_add(300, self.poll_proc)
@@ -548,9 +486,9 @@ class Launcher(Gtk.Window):
         add(area, label("Controls", "title"))
         grid = add(area, Gtk.Grid(column_spacing=36, row_spacing=9))
         for i, (action, keys) in enumerate((
-                ("Move or aim", "I  J  K  L"), ("D-pad", "Arrow keys"),
-                ("Circle  ·  Confirm", "X"), ("Cross  ·  Jump / Back", "Z  or  Space"),
-                ("Square / Triangle", "A  /  S"), ("L / R  ·  Hold R to dash", "Q  /  E"),
+                ("Analog stick (steer)", "I  J  K  L"), ("D-pad", "Arrow keys"),
+                ("Circle  ·  Confirm", "X"), ("Cross  ·  Accelerate", "Z  or  Space"),
+                ("Square  ·  Brake  /  Triangle", "A  /  S"), ("L / R", "Q  /  E"),
                 ("Start / Select", "Enter  /  Backspace"), ("Toggle HUD / resolution", "F1  /  F2"),
                 ("Pause / Mute", "P  /  M"), ("Volume", "[  /  ]"),
                 ("Fullscreen / Quit", "F11  /  Esc"))):
@@ -558,12 +496,11 @@ class Launcher(Gtk.Window):
             grid.attach(label(keys, "ok"), 1, i, 1, 1)
         add(area, Gtk.Separator())
         add(area, label("SDL3 controller", "subtitle"))
-        add(area, label("Move or aim with the left stick. Use the D-pad for menus.\n"
-                        "East confirms and south jumps or goes back.\n"
+        add(area, label("Steer with the left stick. Use the D-pad for menus.\n"
+                        "As on the PSP: Cross accelerates and Square brakes.\n"
                         "Shoulders act as L and R. Back acts as Select.", "dim"))
-        add(area, label("Press X at the notice, then Enter at the title.\n"
-                        "Up + X selects New Game. Choose Yes with Left, then X.\n"
-                        "For the rod lesson, press Down to equip and S to aim.", "dim"))
+        add(area, label("Press Enter at the title screen (PRESS START).\n"
+                        "Only the title screen and the save prompt are verified.", "dim"))
         dlg.show_all()
         dlg.run()
         dlg.destroy()
@@ -571,7 +508,7 @@ class Launcher(Gtk.Window):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("disc", nargs="?", type=Path, help="Optional local ISO or ZIP")
+    parser.add_argument("disc", nargs="?", type=Path, help="Optional local ISO, ZIP or 7z")
     args = parser.parse_args()
     os.umask(0o077)
     WORK.mkdir(exist_ok=True, parents=True)

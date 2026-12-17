@@ -22,7 +22,7 @@ int main() {
   CHECK(pad);
   SDL_VirtualJoystickDesc spec;
   SDL_INIT_INTERFACE(&spec);
-  spec.name = "HXH virtual pad";
+  spec.name = "OutRun virtual pad";
   spec.type = SDL_JOYSTICK_TYPE_GAMEPAD;
   spec.naxes = SDL_GAMEPAD_AXIS_COUNT;
   spec.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;

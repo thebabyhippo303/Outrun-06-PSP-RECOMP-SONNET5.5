@@ -170,6 +170,11 @@ int main(int argc, char** argv) {
 done:
   input_close(m);
   { uint64_t pic=0, sub=0, ref=0; ge_stats(m, &pic, &sub, &ref);
+  if (getenv("OUTRUN_THREADS")) {
+    for (int i = 0; i < HOST_MAX_THREADS; i++) { HostThread* t = &m->th[i]; if (!t->used) continue;
+      machine_log(m, "[threads] uid=%x entry=%08x status=%d wait_kind=%d wait_obj=%x until=%llu prio=%d\n", t->uid, t->entry, t->status, t->wait_kind, (unsigned)t->wait_obj, (unsigned long long)t->wait_until_us, t->priority); }
+    for (int i = 0; i < HOST_MAX_SEMA; i++) if (m->sema[i].used) machine_log(m, "[sema] uid=%x count=%d max=%d name=%s\n", m->sema[i].uid, m->sema[i].count, m->sema[i].max, m->sema[i].name);
+  }
   machine_log(m, "== exit code=%d fields=%llu frames_drawn=%llu submitted=%llu refused=%llu ==\n",
               m->stop_code, (unsigned long long)m->fields,
               (unsigned long long)pic, (unsigned long long)sub, (unsigned long long)ref); }

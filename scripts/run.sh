@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Launch the port. Usage: scripts/run.sh /path/to/game.iso [extra host options]
+# Launch the port. Usage: scripts/run.sh /path/to/game.iso|.zip|.7z [extra host options]
 set -euo pipefail
 umask 077
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

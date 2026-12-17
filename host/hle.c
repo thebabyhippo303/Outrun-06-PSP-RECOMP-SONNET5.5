@@ -264,6 +264,29 @@ static uint32_t sav_size(HostMachine* m, uint32_t params) {
   sav_size_kb(m, info + 48, missing); // replacing a slot still stages a full file
   return 0;
 }
+
+/* A minimal PSF (PARAM.SFO): CATEGORY, PARENTAL_LEVEL, SAVEDATA_DETAIL, SAVEDATA_DIRECTORY, SAVEDATA_TITLE, TITLE, keys in sorted order. */
+static size_t sfo_build(uint8_t* out, size_t cap, const char* title, const char* stitle, const char* detail, const char* dir, uint32_t parental) {
+  struct { const char* key; uint16_t fmt; uint32_t max; const char* str; } K[6] = {
+    { "CATEGORY", 0x204, 4, "MS" }, { "PARENTAL_LEVEL", 0x404, 4, NULL }, { "SAVEDATA_DETAIL", 0x204, 1024, detail },
+    { "SAVEDATA_DIRECTORY", 0x204, 64, dir }, { "SAVEDATA_TITLE", 0x204, 128, stitle }, { "TITLE", 0x204, 128, title } };
+  size_t keys = 20 + 6 * 16, klen = 0, dlen = 0;
+  for (int i = 0; i < 6; i++) { klen += strlen(K[i].key) + 1; dlen += K[i].max; }
+  klen = (klen + 3) & ~(size_t)3;
+  size_t total = keys + klen + dlen;
+  if (total > cap) return 0;
+  memset(out, 0, total);
+  uint32_t hdr[5] = { 0x46535000u, 0x101, (uint32_t)keys, (uint32_t)(keys + klen), 6 }; memcpy(out, hdr, 20);
+  size_t ko = 0, dof = 0;
+  for (int i = 0; i < 6; i++) {
+    uint8_t* e = out + 20 + 16 * i; uint8_t* v = out + keys + klen + dof; size_t n;
+    if (K[i].str) { n = strlen(K[i].str) + 1; if (n > K[i].max) n = K[i].max; memcpy(v, K[i].str, n - 1); } else { memcpy(v, &parental, 4); n = 4; }
+    e[0] = (uint8_t)ko; e[1] = (uint8_t)(ko >> 8); e[2] = (uint8_t)K[i].fmt; e[3] = (uint8_t)(K[i].fmt >> 8);
+    uint32_t w[3] = { (uint32_t)n, K[i].max, (uint32_t)dof }; memcpy(e + 4, w, 12);
+    memcpy(out + keys + ko, K[i].key, strlen(K[i].key) + 1); ko += strlen(K[i].key) + 1; dof += K[i].max;
+  }
+  return total;
+}
 static void sav_do_operation(HostMachine* m) {
   uint32_t p = sav_state.params, mode = sav_state.mode;
   if (!p) return;
@@ -300,6 +323,104 @@ static void sav_do_operation(HostMachine* m) {
     }
     wr32(m, p + 0x1C, 0);
     machine_log(m, "[savedata] LIST game='%s' save='%s' -> done\n", game, save);
+    return;
+  }
+  if (mode == 12) {
+    /* FILES: list the files of one slot. fileList = {max[3], result[3], entries*[3]} for secure, normal and system files; each entry is
+     * 80 bytes (mode 0x21ff, size at +8, name at +64). A slot that does not exist answers RW_NO_DATA, which the game expects on a fresh stick. */
+    uint32_t fl = rd32(m, p + 0x5F8), res = 0;
+    int dir = ram_span(fl, 36) && sav_name(save) && !strcmp(game, "ULUS10064") ? sav_slot(m, game, save, 0) : -2;
+    if (dir == -2) res = 0x80110328u;                         /* RW_PARAM */
+    else if (dir < 0) res = 0x80110327u;                      /* RW_NO_DATA */
+    else {
+      uint32_t maxn = rd32(m, fl), ents = rd32(m, fl + 24), n = 0;
+      wr32(m, fl + 12, 0); wr32(m, fl + 16, 0); wr32(m, fl + 20, 0);
+      DIR* d = fdopendir(dir);
+      struct dirent* de;
+      /* classes: 0 secure (named in .secure, or written by the save modes), 1 normal, 2 system (PARAM.SFO and the optional images) */
+      uint32_t cnt[3] = {0, 0, 0}, mx[3] = { rd32(m, fl), rd32(m, fl + 4), rd32(m, fl + 8) }, eb[3] = { rd32(m, fl + 24), rd32(m, fl + 28), rd32(m, fl + 32) };
+      char sec[1024] = {0}; int sf = openat(dirfd(d), ".secure", O_RDONLY|O_CLOEXEC);
+      if (sf >= 0) { ssize_t k = read(sf, sec, sizeof sec - 1); if (k < 0) k = 0; sec[k] = 0; close(sf); }
+      (void)maxn; (void)ents; (void)n;
+      /* collect names first: the stick lists a directory in name order */
+      char names[128][16]; int nn = 0;
+      while (d && (de = readdir(d)) && nn < 128) { if (de->d_name[0] != '.' && strlen(de->d_name) <= 15 && !strstr(de->d_name, ".bak")) strcpy(names[nn++], de->d_name); }
+      for (int a = 1; a < nn; a++) for (int b = a; b > 0 && strcmp(names[b - 1], names[b]) > 0; b--) { char t[16]; strcpy(t, names[b]); strcpy(names[b], names[b - 1]); strcpy(names[b - 1], t); }
+      for (int ni = 0; d && ni < nn; ni++) {
+        struct dirent fake; strcpy(fake.d_name, names[ni]); de = &fake;
+        struct stat st; if (fstatat(dirfd(d), de->d_name, &st, AT_SYMLINK_NOFOLLOW) || !S_ISREG(st.st_mode)) continue;
+        int sys = !strcmp(de->d_name, "PARAM.SFO") || !strcmp(de->d_name, "ICON0.PNG") || !strcmp(de->d_name, "ICON1.PMF") || !strcmp(de->d_name, "PIC1.PNG") || !strcmp(de->d_name, "SND0.AT3");
+        char key[40]; snprintf(key, sizeof key, "\n%s\n", de->d_name); char hay[1040]; snprintf(hay, sizeof hay, "\n%s", sec);
+        int k = sys ? 2 : strstr(hay, key) ? 0 : 1;
+        if (cnt[k] >= mx[k] || !ram_span(eb[k] + cnt[k] * 80u, 80)) continue;
+        uint32_t ea = eb[k] + cnt[k]++ * 80u; memset(gptr(m, ea), 0, 80);
+        wr32(m, ea, 0x21ff); wr32(m, ea + 8, (uint32_t)st.st_size); wr32(m, ea + 12, (uint32_t)((uint64_t)st.st_size >> 32));
+        strncpy((char*)gptr(m, ea) + 64, de->d_name, 15);
+      }
+      if (d) closedir(d); else close(dir);
+      wr32(m, fl + 12, cnt[0]); wr32(m, fl + 16, cnt[1]); wr32(m, fl + 20, cnt[2]);
+      machine_log(m, "[savedata] FILES secure=%u normal=%u system=%u\n", cnt[0], cnt[1], cnt[2]);
+    }
+    if (!res) wr32(m, p + 0x34, 1021);   /* the bind field the firmware leaves after a successful listing */
+    wr32(m, p + 0x1C, res);
+    machine_log(m, "[savedata] FILES game='%s' save='%s' -> result=%08x\n", game, save, res);
+    return;
+  }
+  if (mode >= 13 && mode <= 20) {
+    /* Data modes. 13/14 MAKEDATA(SECURE): create the slot if needed and write one file; 17/18 WRITEDATA(SECURE): the slot must exist;
+     * 15/16 READDATA(SECURE); 19/20 ERASE(SECURE). A secure file's name is kept in the slot's .secure list so FILES can class it. */
+    uint32_t res = 0;
+    int make = mode == 13 || mode == 14, secure = (mode & 1) != 0, rd = mode == 15 || mode == 16, er = mode >= 19;
+    if (!sav_name(save) || (*file && !sav_name(file)) || strcmp(game, "ULUS10064") || dataSize > bufSize) res = 0x80110328u;
+    else {
+      int dir = sav_slot(m, game, save, make);
+      if (dir < 0) res = 0x80110327u;                                   /* RW_NO_DATA */
+      else {
+        struct stat st;
+        if (rd) {
+          int fd = *file ? openat(dir, file, O_RDONLY|O_NOFOLLOW|O_CLOEXEC) : -1;
+          if (fd < 0 || fstat(fd, &st) || !S_ISREG(st.st_mode)) res = 0x80110329u;   /* RW_FILE_NOT_FOUND */
+          else {
+            uint32_t n = (uint32_t)st.st_size < bufSize ? (uint32_t)st.st_size : bufSize;
+            if (n && (!ram_span(dataBuf, n) || read(fd, gptr(m, dataBuf), n) != (ssize_t)n)) res = 0x80110328u;
+            else wr32(m, p + 0x7C, n);
+          }
+          if (fd >= 0) close(fd);
+        } else if (er) {
+          if (!*file || unlinkat(dir, file, 0)) res = 0x80110329u;
+        } else {
+          if (*file && (!ram_span(dataBuf, dataSize) || sav_commit(dir, file, gptr(m, dataBuf), dataSize))) res = 0x80110326u;   /* RW_DATA_BROKEN */
+          if (!res) {
+            /* the secure list: one name per line */
+            char list[1024] = {0}; int lf = openat(dir, ".secure", O_RDONLY|O_CLOEXEC);
+            if (lf >= 0) { ssize_t k = read(lf, list, sizeof list - 1); if (k < 0) k = 0; list[k] = 0; close(lf); }
+            char out[1100] = {0}; int has = 0;
+            for (char* sv = NULL, *ln = strtok_r(list, "\n", &sv); ln; ln = strtok_r(NULL, "\n", &sv)) {
+              if (!strcmp(ln, file)) { has = 1; if (!secure) continue; }
+              strncat(out, ln, 30); strcat(out, "\n");
+            }
+            if (secure && !has && *file) { strncat(out, file, 30); strcat(out, "\n"); }
+            int wf = openat(dir, ".secure", O_WRONLY|O_CREAT|O_TRUNC|O_CLOEXEC, 0600);
+            if (wf >= 0) { if (write(wf, out, strlen(out)) < 0) {} close(wf); }
+            /* PARAM.SFO: a small standard PSF so the slot reads like a real save */
+            char title[130], stitle[130], detail[260], sdir[40];
+            gstr(m, p + 0x80, title, sizeof title); gstr(m, p + 0x100, stitle, sizeof stitle); gstr(m, p + 0x180, detail, sizeof detail);
+            snprintf(sdir, sizeof sdir, "%s%s", game, save);
+            uint8_t sfo[2048]; size_t sn = sfo_build(sfo, sizeof sfo, title, stitle, detail, sdir, rd32(m, p + 0x580) & 0xff);
+            if (sn && fstatat(dir, "PARAM.SFO", &st, 0) != 0) sav_commit(dir, "PARAM.SFO", sfo, sn);
+            /* optional images and sound of the save, each a {buffer, bufferSize, size} triple in the parameter block */
+            static const struct { uint32_t off; const char* name; } ex[4] = { { 0x584, "ICON0.PNG" }, { 0x594, "ICON1.PMF" }, { 0x5A4, "PIC1.PNG" }, { 0x5B4, "SND0.AT3" } };
+            for (int xi = 0; xi < 4; xi++) {
+              uint32_t eb = rd32(m, p + ex[xi].off), es = rd32(m, p + ex[xi].off + 4), ez = rd32(m, p + ex[xi].off + 8);
+              if (eb && ez && ez <= es && ez < (4u << 20) && ram_span(eb, ez)) sav_commit(dir, ex[xi].name, gptr(m, eb), ez);
+            }
+          }
+        }
+        close(dir);
+      }
+    }
+    wr32(m, p + 0x1C, res);
+    machine_log(m, "[savedata] DATA mode=%u game='%s' save='%s' file='%s' size=%u -> result=%08x\n", mode, game, save, file, dataSize, res);
     return;
   }
   uint32_t result = 0;
@@ -1121,6 +1242,28 @@ int hle_call(NimbusPspCtx* c, uint32_t nid) {
     RET(KERR_NOTFOUND);
   }
 
+  case H_sceKernelTerminateDeleteThread: {
+    for (int i = 0; i < HOST_MAX_THREADS; i++) if (m->th[i].used && m->th[i].uid == (int)A0) {
+      if (!(m->current && m->th[i].uid == m->current->uid)) { m->th[i].status = TH_DEAD; m->th[i].exit_code = 0; }
+      RET(0);
+    }
+    RET(KERR_NOTFOUND);
+  }
+  case H_sceKernelReferThreadStatus: {
+    uint32_t out = A1; if (!out) RET(KERR_ILLEGAL);
+    for (int i = 0; i < HOST_MAX_THREADS; i++) if (m->th[i].used && m->th[i].uid == (int)(A0 ? A0 : (uint32_t)(m->current ? m->current->uid : 0))) {
+      HostThread* t = &m->th[i];
+      memset(gptr(m, out), 0, 104); wr32(m, out, 104); strcpy((char*)gptr(m, out + 4), "thread");
+      wr32(m, out + 40, t->status == TH_READY ? 1u : t->status == TH_BLOCKED ? 4u : 0x10u);   /* RUNNING-ish / WAITING / DEAD */
+      wr32(m, out + 44, t->entry); wr32(m, out + 52, (uint32_t)t->gstack_size);
+      wr32(m, out + 60, (uint32_t)t->priority); wr32(m, out + 64, (uint32_t)t->priority);
+      wr32(m, out + 84, t->exit_code);
+      RET(0);
+    }
+    RET(KERR_NOTFOUND);
+  }
+  case H_sceUmdGetDiscInfo: { if (A0) { wr32(m, A0, 8); wr32(m, A0 + 4, 0x10); } RET(0); }
+
   /* ======================= Kernel_Library ======================= */
   case H_sceKernelCpuSuspendIntr: RET(1);
   case H_sceKernelCpuResumeIntr: RET(0);
@@ -1251,7 +1394,21 @@ int hle_call(NimbusPspCtx* c, uint32_t nid) {
   case H_sceIoDclose: RET(hashi_psp_io_close(m->io, (int)A0));
   case H_sceIoChangeAsyncPriority: RET(0);
   case H_sceIoDevctl: {
-    machine_log(m, "[io] devctl path? cmd=%08x\n", A1);
+    /* (device, cmd, indata, inlen, outdata, outlen). Memory stick commands answer from the host store; unknown commands are logged. */
+    uint32_t cmd = A1, in = A2, out = T0;
+    char dev[32]; gstr(m, A0, dev, sizeof dev);
+    machine_log(m, "[io] devctl '%s' cmd=%08x in=%08x inlen=%u out=%08x outlen=%u\n", dev, cmd, in, A3, out, c->r[9]);
+    if (cmd == 0x02425823u) { if (ram_span(out, 4)) wr32(m, out, 1); RET(0); }              /* is a memory stick inserted: yes */
+    if (cmd == 0x02415821u) RET(0);                                                          /* register the insert / eject callback */
+    if (cmd == 0x02425818u) {                                                                /* free space of the stick */
+      uint32_t st = ram_span(in, 4) ? rd32(m, in) : 0;
+      struct statvfs fs; uint64_t freeb = 0;
+      if (!statvfs(m->memstick_root, &fs)) freeb = (uint64_t)fs.f_bavail * fs.f_frsize;
+      if (freeb > (64ull << 20)) freeb = 64ull << 20;
+      uint32_t sector = 0x200, per = 0x40, clusters = (uint32_t)((64ull << 20) / (sector * per)), freec = (uint32_t)(freeb / (sector * per));
+      if (ram_span(st, 20)) { wr32(m, st, clusters); wr32(m, st + 4, freec); wr32(m, st + 8, clusters); wr32(m, st + 12, sector); wr32(m, st + 16, per); }
+      RET(0);
+    }
     RET(0);
   }
   case H_sceIoOpenAsync: {

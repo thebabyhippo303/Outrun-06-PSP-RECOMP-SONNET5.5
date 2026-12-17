@@ -285,6 +285,7 @@ static uint8_t clamp8(int v) { return v < 0 ? 0 : v > 255 ? 255 : (uint8_t)v; }
 static void convert(HostMachine* m, Player* p, const AVFrame* f, uint32_t dst, uint32_t fw) {
   int w = f->width < 480 ? f->width : 480, h = f->height < 272 ? f->height : 272;
   uint32_t bpp = p->pixel_mode == 3 ? 4 : 2;
+  int full = f->format == AV_PIX_FMT_YUVJ420P || f->color_range == AVCOL_RANGE_JPEG;
   if (fw < (uint32_t)w) fw = (uint32_t)w;
   uint8_t* out = gptr(m, dst);
   for (int y = 0; y < h; y++) {
@@ -292,8 +293,9 @@ static void convert(HostMachine* m, Player* p, const AVFrame* f, uint32_t dst, u
     const uint8_t* U = f->data[1] + (size_t)(y >> 1) * f->linesize[1];
     const uint8_t* V = f->data[2] + (size_t)(y >> 1) * f->linesize[2];
     for (int x = 0; x < w; x++) {
-      int c = ((int)Y[x] - 16) * 298, d = (int)U[x >> 1] - 128, e = (int)V[x >> 1] - 128;
-      uint8_t r = clamp8((c + 409 * e + 128) >> 8), g = clamp8((c - 100 * d - 208 * e + 128) >> 8), b = clamp8((c + 516 * d + 128) >> 8);
+      int d = (int)U[x >> 1] - 128, e = (int)V[x >> 1] - 128, r, g, b;
+      if (full) { int c = (int)Y[x] << 8; r = clamp8((c + 359 * e + 128) >> 8); g = clamp8((c - 88 * d - 183 * e + 128) >> 8); b = clamp8((c + 454 * d + 128) >> 8); }
+      else { int c = ((int)Y[x] - 16) * 298; r = clamp8((c + 409 * e + 128) >> 8); g = clamp8((c - 100 * d - 208 * e + 128) >> 8); b = clamp8((c + 516 * d + 128) >> 8); }
       uint8_t* o = out + ((size_t)y * fw + (size_t)x) * bpp;
       if (p->pixel_mode == 3) { o[0] = r; o[1] = g; o[2] = b; o[3] = 0xff; }
       else {
@@ -326,13 +328,17 @@ uint32_t mpeg_avc_decode(HostMachine* m, uint32_t hp, uint32_t au, uint32_t fw, 
     if (!p->vdec) machine_log(m, "[mpeg] no H.264 decoder\n");
   }
   int fed = 0;
+  { static int lg; if (lg++ < 12) machine_log(m, "[mpeg] AvcDecode au=%08x seq=%u slot.seq=%u data=%p size=%u vdec=%p\n", au, seq, a->seq, (void*)a->data, a->size, (void*)p->vdec); }
   if (p->vdec && a->data && a->seq == seq) {
     if (av_new_packet(p->vpkt, (int)a->size) >= 0) {
       memcpy(p->vpkt->data, a->data, a->size);
-      if (avcodec_send_packet(p->vdec, p->vpkt) >= 0) {
+      int sr = avcodec_send_packet(p->vdec, p->vpkt);
+      if (sr >= 0) {
         av_frame_unref(p->vframe);
-        if (avcodec_receive_frame(p->vdec, p->vframe) >= 0 && p->vframe->format == AV_PIX_FMT_YUV420P) { fed = 1; p->have_pic = 1; }
-      }
+        int rr = avcodec_receive_frame(p->vdec, p->vframe);
+        { static int lg2; if (lg2++ < 12) machine_log(m, "[mpeg] decode send=%d recv=%d fmt=%d %dx%d\n", sr, rr, p->vframe->format, p->vframe->width, p->vframe->height); }
+        if (rr >= 0 && (p->vframe->format == AV_PIX_FMT_YUV420P || p->vframe->format == AV_PIX_FMT_YUVJ420P)) { fed = 1; p->have_pic = 1; }
+      } else { static int lg3; if (lg3++ < 12) machine_log(m, "[mpeg] send_packet failed %d\n", sr); }
       av_packet_unref(p->vpkt);
     }
   }
@@ -341,6 +347,17 @@ uint32_t mpeg_avc_decode(HostMachine* m, uint32_t hp, uint32_t au, uint32_t fw, 
     if (fed) convert(m, p, p->vframe, buf, fw);
     else memset(gptr(m, buf), 0, (size_t)fw * 272 * bpp);
   }
+  { const char* dd = getenv("OUTRUN_MOVIEDUMP");
+    if (dd && fed && (p->vframes % 60) == 0 && p->vframes < 600) {
+      char path[512]; snprintf(path, sizeof path, "%s/movie_%04u.ppm", dd, p->vframes); FILE* f = fopen(path, "wb");
+      if (f) { fprintf(f, "P6 %d %d 255\n", p->vframe->width, p->vframe->height);
+        for (int y = 0; y < p->vframe->height; y++) for (int x = 0; x < p->vframe->width; x++) {
+          int Y = p->vframe->data[0][y * p->vframe->linesize[0] + x], U = p->vframe->data[1][(y >> 1) * p->vframe->linesize[1] + (x >> 1)], V = p->vframe->data[2][(y >> 1) * p->vframe->linesize[2] + (x >> 1)];
+          int c = (Y - 16) * 298, d = U - 128, e = V - 128; uint8_t rgb[3] = { clamp8((c + 409 * e + 128) >> 8), clamp8((c - 100 * d - 208 * e + 128) >> 8), clamp8((c + 516 * d + 128) >> 8) };
+          fwrite(rgb, 1, 3, f); }
+        fclose(f); }
+      machine_log(m, "[mpeg] frame %u au=%08x size=%u fw=%u buf=%08x %dx%d\n", p->vframes, au, a->size, fw, buf, p->vframe->width, p->vframe->height);
+    } }
   p->vframes++;
   if (gok(init)) wr32(m, init, 1);
   return 0;
