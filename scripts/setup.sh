@@ -38,9 +38,9 @@ if [ ! -x "$LIFTER/nimbus-lift" ]; then
   git clone https://github.com/thebabyhippo303/Nimbus-Lifter.git "$LIFTER"
   chmod +x "$LIFTER/nimbus-lift" "$LIFTER/nimbus-probe"
 fi
-# Kit 07 as published: ffe72fd fixes the README line of SHA256SUMS in adb48c0
-# (same lifter code), so a fresh clone passes --verify.
-KIT_REV=ffe72fd97f67071c48d61cb9f290bdc61df880c3
+# Kit 07 as published (709d190; ffe72fd fixed the README line of SHA256SUMS in adb48c0,
+# so a fresh clone passes --verify).
+KIT_REV=709d190520b044e1b854244da6dfda9199e1de8b
 if [ -d "$LIFTER/.git" ] && [ "$(git -C "$LIFTER" rev-parse HEAD)" != "$KIT_REV" ]; then
   git -C "$LIFTER" fetch -q origin && git -C "$LIFTER" checkout -q --detach "$KIT_REV"
 fi
