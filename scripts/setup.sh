@@ -36,8 +36,13 @@ if [ ! -x "$LIFTER/nimbus-lift" ]; then
   if [ -n "$LIFTER" ]; then echo 'NIMBUS_LIFTER is not executable' >&2; exit 1; fi
   LIFTER="$TOOLS/nimbus-lifter-07"
   git clone https://github.com/thebabyhippo303/Nimbus-Lifter.git "$LIFTER"
-  git -C "$LIFTER" checkout --detach adb48c039193a2c6a28f7df4abcf53e9278c8f44
   chmod +x "$LIFTER/nimbus-lift" "$LIFTER/nimbus-probe"
+fi
+# Kit 07 as published: ffe72fd fixes the README line of SHA256SUMS in adb48c0
+# (same lifter code), so a fresh clone passes --verify.
+KIT_REV=ffe72fd97f67071c48d61cb9f290bdc61df880c3
+if [ -d "$LIFTER/.git" ] && [ "$(git -C "$LIFTER" rev-parse HEAD)" != "$KIT_REV" ]; then
+  git -C "$LIFTER" fetch -q origin && git -C "$LIFTER" checkout -q --detach "$KIT_REV"
 fi
 "$LIFTER/nimbus-lift" --verify
 realpath "$LIFTER" > "$TOOLS/lifter.path"
